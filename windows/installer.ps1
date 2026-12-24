@@ -141,8 +141,10 @@ $adresse = "http://127.0.0.1:$Port"
 $vivant = $false
 foreach ($essai in 1..30) {
     Start-Sleep -Seconds 1
-    try { $vivant = (Invoke-RestMethod "$adresse/health" -TimeoutSec 5) -eq 'ok' } catch { continue }
+    try { $vivant = (Invoke-RestMethod "$adresse/health" -TimeoutSec 5) -eq 'ok' } catch { $vivant = $false }
     if ($vivant) { break }
+    # Programme déjà arrêté : inutile d'attendre davantage.
+    if ($essai -ge 3 -and (Get-ScheduledTask -TaskName $tache).State -ne 'Running') { break }
 }
 if (-not $vivant) {
     Write-Warning ('Le serveur ne répond pas (résultat de la tâche : 0x{0:X8}).' -f (Get-ScheduledTaskInfo -TaskName $tache).LastTaskResult)

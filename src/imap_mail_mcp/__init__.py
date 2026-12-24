@@ -38,6 +38,10 @@ def main() -> None:
     except (ConfigError, MailboxError) as exc:
         logger.error("ÉCHEC : %s", exc)
         sys.exit(1)
+    except Exception:
+        # Lancé sans console sous Windows, une erreur non notée ici serait invisible.
+        logger.exception("Arrêt inattendu")
+        sys.exit(1)
 
 
 def serve(env: Mapping[str, str]) -> None:
