@@ -32,7 +32,7 @@ Vibe ou API Mistral ──(HTTPS + jeton)──▶ tunnel ──▶ ce serveur �
 | `read_email` | lit un mail **sans le marquer comme lu** ; les pièces jointes sont listées, pas ouvertes |
 | `create_draft` | enregistre un brouillon, y compris en réponse à un mail |
 
-## Installer
+## Installer avec Docker
 
 Il faut Docker et une adresse HTTPS publique (ici Tailscale Funnel, mais tout reverse proxy convient).
 
@@ -58,7 +58,24 @@ docker compose up -d --wait
 Pour une boîte **OVH MX Plan** : `IMAP_HOST=imap.mail.ovh.net`, port 993, et l'adresse complète
 comme identifiant.
 
-### Rendre le serveur joignable
+## Installer sous Windows, sans Docker
+
+Pour un PC ou un serveur Windows 64 bits, sans rien installer d'autre :
+
+1. Télécharger `imap-mail-mcp-windows.zip` dans les
+   [versions publiées](https://github.com/Josseaume/imap-mail-mcp/releases) et comparer son empreinte
+   à `SHA256SUMS.txt` (`Get-FileHash imap-mail-mcp-windows.zip`).
+2. Décompresser, puis dans une invite de commandes **administrateur** :
+   `powershell -ExecutionPolicy Bypass -File installer.ps1`
+3. Remplir `C:\ProgramData\ImapMailMcp\reglages.env` (les jetons y sont déjà), puis relancer la commande.
+
+Le serveur tourne ensuite en tâche planifiée, avec un compte aux droits minimaux, et n'écoute que
+la machine elle-même. Pour tout retirer : même commande avec `-Desinstaller`.
+
+## Rendre le serveur joignable depuis Internet
+
+Nécessaire pour Vibe et l'API Mistral, qui appellent le serveur depuis Internet. Inutile si seuls des
+programmes de la même machine s'en servent.
 
 ```bash
 tailscale funnel --bg --https=10000 http://127.0.0.1:8790
@@ -66,7 +83,8 @@ tailscale funnel --bg --https=10000 http://127.0.0.1:8790
 
 - Funnel n'accepte que les ports publics 443, 8443 et 10000.
 - Garder un port public **différent** du port local (8790), sinon les deux peuvent entrer en conflit.
-- Reporter le nom public dans `MCP_PUBLIC_HOST` (sans `https://`), puis `docker compose up -d`.
+- Reporter le nom public dans `MCP_PUBLIC_HOST` (sans `https://`), puis `docker compose up -d` (ou
+  relancer `installer.ps1`).
   Sans lui, le serveur répond `421 Invalid Host header`.
 
 Vérifier depuis l'extérieur :
