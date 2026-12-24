@@ -1,0 +1,41 @@
+[project]
+name = "imap-mail-mcp"
+version = "0.1.0"
+description = "Serveur MCP pour une boîte mail IMAP : chercher, lire, préparer des brouillons (jamais d'envoi)"
+readme = "README.md"
+authors = [{ name = "Josseaume" }]
+requires-python = ">=3.13"
+dependencies = [
+    "imapclient>=4.3.0",
+    "mcp>=2.4.1",
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+imap-mail-mcp = "imap_mail_mcp:main"
+
+[build-system]
+requires = ["uv_build>=0.12.18,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: parle à un vrai serveur IMAP (variable IMAP_TEST_HOST)"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # apostrophes et guillemets français
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]  # assert et faux secrets, normaux dans des tests

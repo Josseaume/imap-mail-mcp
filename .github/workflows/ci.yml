@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      dovecot:
+        image: dovecot/dovecot:2.3-latest
+        ports: ["9993:993"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run pytest -v
+        env:
+          IMAP_TEST_HOST: 127.0.0.1
+          IMAP_TEST_PORT: "9993"
+          IMAP_TEST_PASSWORD: pass # mot de passe public de l'image de test
+      - name: Failles connues dans les dépendances
+        run: |
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt > /tmp/requirements.txt
+          uvx pip-audit --strict --require-hashes -r /tmp/requirements.txt
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire, lancer, vérifier que rien ne passe sans jeton
+        run: |
+          sed -e "s/vibe:a-remplir,api:a-remplir/ci:$(openssl rand -hex 32)/" .env.example > .env
+          docker compose up -d --build --wait --wait-timeout 60
+          curl -fsS http://127.0.0.1:8790/health
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8790/mcp -H 'Content-Type: application/json' -d '{}')
+          test "$code" = 401
+      - if: failure()
+        run: docker compose logs

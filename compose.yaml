@@ -1,0 +1,17 @@
+services:
+  imap-mail-mcp:
+    build: .
+    env_file: .env
+    ports:
+      # 127.0.0.1 : joignable depuis cette machine seulement. C'est le tunnel HTTPS
+      # (Tailscale Funnel, reverse proxy…) qui l'expose, pas Docker.
+      - "127.0.0.1:8790:8790"
+    restart: unless-stopped
+    # Droits réduits au minimum : le serveur n'écrit rien sur le disque.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    logging:
+      options: { max-size: "5m", max-file: "3" }
