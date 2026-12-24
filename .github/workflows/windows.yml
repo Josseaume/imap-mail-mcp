@@ -1,0 +1,97 @@
+name: Paquet Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_ZIP: https://www.python.org/ftp/python/3.13.15/python-3.13.15-embed-amd64.zip
+  PYTHON_SHA256: d1f04d990aee1253d8569e8e5104e30fa9f5fa830899f14843448872d936a2cf
+
+jobs:
+  paquet:
+    runs-on: windows-latest
+    defaults:
+      run:
+        # Windows PowerShell 5.1 : la version présente d'origine sur les serveurs.
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Assembler Python portable, dépendances et installateur
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest $env:PYTHON_ZIP -OutFile python.zip -UseBasicParsing
+          if ((Get-FileHash python.zip -Algorithm SHA256).Hash -ne $env:PYTHON_SHA256) { throw 'Empreinte de Python inattendue' }
+          Expand-Archive python.zip paquet\python
+          # « import site » active Lib\site-packages et les composants Windows (pywin32) que le SDK MCP charge.
+          $pth = 'paquet\python\python313._pth'
+          (Get-Content $pth) -replace '^#import site', 'import site' | Set-Content $pth -Encoding ascii
+          if ((Get-Content $pth) -notcontains 'import site') { throw 'python313._pth inattendu' }
+          $cible = 'paquet\python\Lib\site-packages'
+          uv export --quiet --frozen --no-dev --no-emit-project --format requirements-txt -o requirements.txt
+          if ($LASTEXITCODE) { throw 'uv export' }
+          uv pip install --quiet --python 3.13 --target $cible --only-binary :all: --require-hashes -r requirements.txt
+          if ($LASTEXITCODE) { throw 'dépendances' }
+          uv build --quiet --wheel
+          if ($LASTEXITCODE) { throw 'construction' }
+          uv pip install --quiet --python 3.13 --target $cible --no-deps (Get-Item dist\*.whl).FullName
+          if ($LASTEXITCODE) { throw 'installation du paquet' }
+          Copy-Item windows\installer.ps1, README.md paquet
+
+      - name: Essayer l'installation complète
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $reglages = 'C:\ProgramData\ImapMailMcp\reglages.env'
+          function Installer([int]$attendu, [string[]]$options) {
+            powershell -ExecutionPolicy Bypass -File paquet\installer.ps1 @options
+            if ($LASTEXITCODE -ne $attendu) { throw "code $LASTEXITCODE, attendu $attendu" }
+          }
+          Installer 0 @()   # premier passage : crée les réglages et s'arrête
+          if (Get-ScheduledTask imap-mail-mcp -ErrorAction SilentlyContinue) { throw 'tâche créée trop tôt' }
+          $texte = [IO.File]::ReadAllText($reglages)
+          if ($texte -notmatch 'vibe:[0-9a-f]{64},api:[0-9a-f]{64},stock:[0-9a-f]{64}') { throw 'jetons absents' }
+          $texte = $texte -replace 'IMAP_HOST=', 'IMAP_HOST=127.0.0.1' -replace 'IMAP_USER=', 'IMAP_USER=essai@example.com' -replace "IMAP_PASSWORD=''", "IMAP_PASSWORD='essai'"
+          [IO.File]::WriteAllText($reglages, $texte)
+          Installer 2 @()   # le serveur tourne, mais il n'y a pas de boîte mail ici : code 2 attendu
+          Installer 2 @()   # mise à jour par-dessus une installation en marche
+          try { Invoke-WebRequest http://127.0.0.1:8790/mcp -Method Post -Body '{}' -ContentType application/json -UseBasicParsing; throw 'accepté sans jeton' }
+          catch { if ([int]$_.Exception.Response.StatusCode -ne 401) { throw } }
+          $droits = (Get-Acl $reglages).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+          if (Compare-Object $droits 'S-1-5-18', 'S-1-5-19', 'S-1-5-32-544') { throw "droits inattendus : $droits" }
+          Installer 0 @('-Desinstaller')
+          if (Get-ScheduledTask imap-mail-mcp -ErrorAction SilentlyContinue) { throw 'tâche restante' }
+          if (-not (Test-Path $reglages)) { throw 'réglages supprimés' }
+
+      - name: Archiver
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Compress-Archive paquet\* imap-mail-mcp-windows.zip
+          "$((Get-FileHash imap-mail-mcp-windows.zip -Algorithm SHA256).Hash.ToLower())  imap-mail-mcp-windows.zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imap-mail-mcp-windows
+          path: |
+            imap-mail-mcp-windows.zip
+            SHA256SUMS.txt
+
+  publier:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: paquet
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: imap-mail-mcp-windows
+      - run: gh release create "$GITHUB_REF_NAME" imap-mail-mcp-windows.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -7,6 +7,7 @@ Une configuration incomplète empêche le démarrage, avec un message clair.
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 MIN_TOKEN_LENGTH = 32
 _TOKEN_NAME = re.compile(r"[a-z0-9_-]+")
@@ -46,6 +47,26 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         listen_host=env.get("MCP_LISTEN_HOST", "").strip() or "127.0.0.1",
         listen_port=_port(env, "MCP_LISTEN_PORT", 8790),
     )
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """Lit un fichier de lignes NOM=valeur (installation sans Docker)."""
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Fichier de réglages illisible : {path}") from exc
+    values = {}
+    for number, line in enumerate(lines, start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        name, separator, value = line.partition("=")
+        if not separator:
+            raise ConfigError(f"{path.name}, ligne {number} : forme attendue NOM=valeur.")
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        values[name.strip()] = value
+    return values
 
 
 def parse_tokens(raw: str) -> dict[str, str]:
